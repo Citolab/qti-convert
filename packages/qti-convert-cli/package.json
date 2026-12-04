@@ -1,6 +1,6 @@
 {
   "name": "@citolab/qti-convert-cli",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "QTI converter - Command Line Tools",
   "type": "module",
   "license": "GPL-3.0-only",
@@ -35,8 +35,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@citolab/qti-convert": "^0.9.1",
-    "@citolab/qti-convert-export": "^0.9.1"
+    "@citolab/qti-convert": "^0.10.0",
+    "@citolab/qti-convert-export": "^0.10.0"
   },
   "devDependencies": {
     "tsup": "^9.0.0",

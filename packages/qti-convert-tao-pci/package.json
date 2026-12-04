@@ -1,6 +1,6 @@
 {
   "name": "@citolab/qti-convert-tao-pci",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "TAO PCI conversion helpers for qti-convert",
   "type": "module",
   "license": "GPL-3.0-only",
@@ -33,8 +33,8 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@citolab/qti-browser-import": "^0.9.1",
-    "@citolab/qti-convert": "^0.9.1",
+    "@citolab/qti-browser-import": "^0.10.0",
+    "@citolab/qti-convert": "^0.10.0",
     "cheerio": "^1.2.0"
   },
   "overrides": {
