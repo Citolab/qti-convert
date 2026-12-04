@@ -46,6 +46,10 @@
     "./qti-references": {
       "types": "./dist/qti-references/index.d.ts",
       "default": "./dist/qti-references/index.js"
+    },
+    "./qti-checker": {
+      "types": "./dist/qti-checker/index.d.ts",
+      "default": "./dist/qti-checker/index.js"
     }
   },
   "files": [
@@ -62,7 +66,8 @@
     "cheerio": "^1.2.0",
     "jszip": "^3.10.2",
     "unzipper": "^0.12.5",
-    "xml-formatter": "^3.7.0"
+    "xml-formatter": "^3.7.0",
+    "xmllint-wasm": "^5.3.0"
   },
   "devDependencies": {
     "@types/archiver": "^8.0.0",

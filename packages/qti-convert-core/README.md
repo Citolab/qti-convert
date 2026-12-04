@@ -18,6 +18,7 @@ npm install @citolab/qti-convert
 - `@citolab/qti-convert/qti-helper-node`
 - `@citolab/qti-convert/qti-downgrader` (QTI 3 → QTI 2.1)
 - `@citolab/qti-convert/qti-references` (repair broken file references in a QTI 2.x or 3 package)
+- `@citolab/qti-convert/qti-checker` (check a package: XSD, references, and QTI rules such as adaptive items in a simultaneous test part)
 
 ## Examples
 

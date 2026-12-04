@@ -9,13 +9,14 @@ export default defineConfig({
     'src/qti-helper/index.ts',
     'src/qti-helper-node/index.ts',
     'src/qti-downgrader/index.ts',
-    'src/qti-references/index.ts'
+    'src/qti-references/index.ts',
+    'src/qti-checker/index.ts'
   ],
   format: ['esm'],
   target: 'ES2022',
   dts: true,
   sourcemap: 'inline',
-  external: ['cheerio'],
+  external: ['cheerio', 'xmllint-wasm'],
   splitting: true,
   clean: true,
   define: {

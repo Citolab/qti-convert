@@ -1,6 +1,8 @@
 import { convertQti2toQti3 } from '@citolab/qti-convert/qti-convert';
 import { qtiTransform } from '@citolab/qti-convert/qti-transformer';
 import type { ResponseProcessingTemplateResolver } from '@citolab/qti-convert/qti-transformer';
+import { checkQtiPackageFiles } from '@citolab/qti-convert/qti-checker';
+import type { QtiCheckOptions, QtiCheckReport } from '@citolab/qti-convert/qti-checker';
 import { convert as convertTaoPci } from '@citolab/qti-convert-tao-pci';
 import * as cheerio3 from 'cheerio';
 import JSZip from 'jszip';
@@ -43,6 +45,11 @@ export interface ImportQtiPackageOptions {
   skipValidation?: boolean;
   packageId?: string;
   previousPackageId?: string;
+  /**
+   * Check the package before it is converted: XSD, file references and QTI rules (e.g. an adaptive item in a
+   * simultaneous test part). true uses the default checks; the report is returned as `checkReport`.
+   */
+  check?: boolean | QtiCheckOptions;
 }
 
 export interface ImportQtiPackageResult {
@@ -50,6 +57,8 @@ export interface ImportQtiPackageResult {
   assessments: ImportedAssessmentInfo[];
   importErrors: string[];
   itemsPerAssessment: { assessmentId: string; items: ImportedItemInfo[] }[];
+  /** Present when the `check` option was set. Checks the package as uploaded, before any conversion. */
+  checkReport?: QtiCheckReport;
 }
 
 export interface PrepareQtiPackageOptions extends ImportQtiPackageOptions {
@@ -65,6 +74,7 @@ export interface PreparedQtiPackage {
   assessments: ImportedAssessmentInfo[];
   importErrors: string[];
   itemsPerAssessment: { assessmentId: string; items: ImportedItemInfo[] }[];
+  checkReport?: QtiCheckReport;
 }
 
 function getDirname(path: string): string {
@@ -597,7 +607,8 @@ export async function prepareQtiPackage(
     convertedItemCount: assessment.items.length,
     assessments: updatedAssessments,
     importErrors: imported.importErrors,
-    itemsPerAssessment: updatedAssessments.map(a => ({ assessmentId: a.id, items: a.items }))
+    itemsPerAssessment: updatedAssessments.map(a => ({ assessmentId: a.id, items: a.items })),
+    checkReport: imported.checkReport
   };
 }
 
@@ -662,12 +673,16 @@ export async function importQtiPackage(
   }
 
   const xmlContentsByPath = new Map<string, string>();
+  // the package as uploaded, for the checker: XML text before repairs, other files only by path
+  const filesToCheck = new Map<string, string | Uint8Array>();
   for (const zipKey of zipFilePaths) {
     const normalizedPath = rebaseToPackageRoot(zipKey, packageRootDir);
     const entry = zip.files[zipKey];
     const ext = normalizedPath.split('.').pop()?.toLowerCase() || '';
+    filesToCheck.set(normalizedPath, new Uint8Array());
     if (ext === 'xml') {
       const rawText = await entry.async('string');
+      filesToCheck.set(normalizedPath, rawText);
       const text = repairBareAttributesInXml(rawText);
       xmlContentsByPath.set(normalizedPath, text);
       await putTextFileInPackageCache(packageId, normalizedPath, text);
@@ -705,6 +720,10 @@ export async function importQtiPackage(
 
   await ensureAliasedModuleResolution('module_resolution');
   await ensureAliasedModuleResolution('fallback_module_resolution');
+
+  const checkReport = options.check
+    ? await checkQtiPackageFiles(filesToCheck, options.check === true ? {} : options.check)
+    : undefined;
 
   const assessments: ImportedAssessmentInfo[] = [];
   const importErrors: string[] = [];
@@ -981,6 +1000,7 @@ export async function importQtiPackage(
     itemsPerAssessment: assessments.map(a => ({
       assessmentId: a.id,
       items: a.items || []
-    }))
+    })),
+    checkReport
   };
 }

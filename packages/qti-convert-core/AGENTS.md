@@ -13,6 +13,7 @@ Exports of interest:
 - `qti-helper`
 - `qti-helper-node`
 - `qti-downgrader` (QTI 3 → 2.1, cheerio only, shared by node and browser)
+- `qti-checker` (import checker: XSD via xmllint-wasm, references, and QTI rules the XSD can't express; every rule cites the QTI 3 info model section it enforces; every issue code has an entry in `qti-checker/catalog.ts` with title, explanation and a QTI example, and `targets.ts` says on which targets a check applies — a test fails when a code is missing from the catalog)
 - `qti-references` (repair broken file references in QTI 2.x/3 packages; the Python port `citolab-qti-convert` on PyPI (repo qti-convert-python) has the same function and PackageReferenceResolver, keep them in sync)
 
 ## Core principle: keep this layer generic
