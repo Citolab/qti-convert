@@ -6,6 +6,12 @@
 
 - **`wrapStimulusInSection` groups a test that is one flat section.** A test part with a single section was always left alone, also when that section held the item-refs directly: the shape most authoring tools export ("Section 1" with every item). Items sharing a stimulus then never became one section. Now only a section that holds the structure is left alone: nested sections, or `qti-selection` / `qti-ordering` rules, which the rewrite would drop.
 
+## 0.10.1
+
+### Fixed
+
+- **An item with a self-closing interaction is a question, not an info page** (`@citolab/qti-browser-import`). The import decided an item's `type` by looking for the text `interaction>`, which only a closing tag has. An item whose only interaction is written `<qti-text-entry-interaction ... />` was marked `info`, so players showed it as an information page and left it out of the question count. The import now looks for an interaction element, and ignores one inside an XML comment.
+
 ## 0.9.1
 
 ### Added

@@ -257,7 +257,19 @@ function isQti3Xml(xml: string): boolean {
   }
 }
 
+/**
+ * An item with nothing to answer is an info page. Looks for an interaction
+ * element instead of a closing tag, so a self-closing interaction
+ * (`<qti-text-entry-interaction ... />`) counts too. Comments are skipped:
+ * a commented-out interaction is not something to answer.
+ */
+function hasInteraction(xml: string): boolean {
+  const withoutComments = xml.replace(/<!--[\s\S]*?-->/g, '');
+  return /<(?:[\w.-]+:)?qti-[a-z-]*interaction[\s/>]/.test(withoutComments);
+}
+
 export const __test__ = {
+  hasInteraction,
   detectPackageRootDir,
   rebaseToPackageRoot,
   pickAliasedModuleResolutionPath,
@@ -808,7 +820,7 @@ export async function importQtiPackage(
       identifier,
       relativePath,
       content: qti3Xml,
-      type: qti3Xml.includes('interaction>') ? 'regular' : 'info'
+      type: hasInteraction(qti3Xml) ? 'regular' : 'info'
     });
   }
 

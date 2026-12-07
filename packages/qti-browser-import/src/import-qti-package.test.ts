@@ -46,6 +46,33 @@ describe('import-qti-package helpers', () => {
     expect(__test__.isQti3Xml(qti3)).toBe(true);
   });
 
+  test('sees a self-closing interaction as something to answer', () => {
+    const item = (body: string) => `<qti-assessment-item><qti-item-body>${body}</qti-item-body></qti-assessment-item>`;
+
+    expect(
+      __test__.hasInteraction(
+        item('<p>I need <qti-text-entry-interaction response-identifier="RESPONSE" expected-length="4"/> grams.</p>')
+      )
+    ).toBe(true);
+    expect(__test__.hasInteraction(item('<qti-upload-interaction response-identifier="RESPONSE"/>'))).toBe(true);
+    expect(
+      __test__.hasInteraction(
+        item(
+          '<qti-choice-interaction response-identifier="RESPONSE"><qti-simple-choice identifier="A"/></qti-choice-interaction>'
+        )
+      )
+    ).toBe(true);
+  });
+
+  test('sees an item without an interaction as an info page', () => {
+    const item = (body: string) => `<qti-assessment-item><qti-item-body>${body}</qti-item-body></qti-assessment-item>`;
+
+    expect(__test__.hasInteraction(item('<p>Read this before you start.</p>'))).toBe(false);
+    expect(
+      __test__.hasInteraction(item('<!-- <qti-text-entry-interaction response-identifier="RESPONSE"/> --><p>Intro</p>'))
+    ).toBe(false);
+  });
+
   test('selects a single nested module_resolution file for root aliasing', () => {
     const pick = __test__.pickAliasedModuleResolutionPath(
       ['items/item-1/modules/module_resolution.js', 'items/item-1/qti.xml'],
