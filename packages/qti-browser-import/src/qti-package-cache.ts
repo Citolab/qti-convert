@@ -78,7 +78,77 @@ export async function putBlobFileInPackageCache(packageId: string, zipPath: stri
   );
 }
 
+/**
+ * Package caches are shared by every tab of the origin, so one page must not delete a package
+ * another page is still importing or playing. Each page holds a shared Web Lock per package it
+ * uses; a cache whose lock nobody holds is unused and may be deleted. The browser releases a
+ * page's locks when it closes, so a closed tab's packages become unused on their own.
+ */
+const PACKAGE_LOCK_PREFIX = 'qti-pkg-in-use:';
+const PACKAGE_CACHE_PREFIX = getPackageCacheName('');
+const packageLockReleasers = new Map<string, () => void>();
+
+function getLockManager(): LockManager | null {
+  return typeof navigator !== 'undefined' && navigator.locks ? navigator.locks : null;
+}
+
+/**
+ * Marks a package as in use by this page, until `releasePackageCache`, `deletePackageCache` or
+ * the page closes. Other pages' cleanup then leaves its cache alone. `importQtiPackage` retains
+ * the package it creates; call this again after a reload for a package the page keeps using.
+ * Does nothing where Web Locks are unavailable (cleanup then never deletes another package).
+ */
+export async function retainPackageCache(packageId: string): Promise<void> {
+  const locks = getLockManager();
+  if (!locks || packageLockReleasers.has(packageId)) return;
+
+  await new Promise<void>(acquired => {
+    locks
+      .request(`${PACKAGE_LOCK_PREFIX}${packageId}`, { mode: 'shared' }, () => {
+        acquired();
+        return new Promise<void>(release => packageLockReleasers.set(packageId, release));
+      })
+      .catch(() => acquired());
+  });
+}
+
+/** Stops marking a package as in use by this page. Its cache stays until a cleanup finds it unused. */
+export function releasePackageCache(packageId: string): void {
+  packageLockReleasers.get(packageId)?.();
+  packageLockReleasers.delete(packageId);
+}
+
+/**
+ * Deletes the package caches no open page has retained, except those in `keep`, and returns
+ * their package ids. Deletes nothing where Web Locks are unavailable, since it cannot tell
+ * which packages other tabs are using.
+ */
+export async function deleteUnusedPackageCaches(keep: string[] = []): Promise<string[]> {
+  const locks = getLockManager();
+  if (!locks) return [];
+
+  // List the caches before reading the locks. A page retains a package before it creates the
+  // cache, so any cache in this list whose page is still alive shows up in the lock query.
+  const packageIds = (await caches.keys())
+    .filter(name => name.startsWith(PACKAGE_CACHE_PREFIX))
+    .map(name => name.slice(PACKAGE_CACHE_PREFIX.length));
+
+  const snapshot = await locks.query();
+  const inUse = new Set(
+    [...(snapshot.held ?? []), ...(snapshot.pending ?? [])]
+      .map(lock => lock.name ?? '')
+      .filter(name => name.startsWith(PACKAGE_LOCK_PREFIX))
+      .map(name => name.slice(PACKAGE_LOCK_PREFIX.length))
+  );
+
+  const unused = packageIds.filter(id => !inUse.has(id) && !keep.includes(id));
+  await Promise.all(unused.map(id => caches.delete(getPackageCacheName(id))));
+  return unused;
+}
+
+/** Deletes a package's cache, even if another page still uses it, and releases this page's hold on it. */
 export async function deletePackageCache(packageId: string): Promise<boolean> {
+  releasePackageCache(packageId);
   return await caches.delete(getPackageCacheName(packageId));
 }
 

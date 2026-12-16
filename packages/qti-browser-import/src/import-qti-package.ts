@@ -9,12 +9,15 @@ import JSZip from 'jszip';
 import { createModuleResolutionFetcher, detectPciBaseUrl } from './pci-helpers';
 import {
   deletePackageCache,
+  deleteUnusedPackageCaches,
   ensurePackageServiceWorkerReady,
   makePackageUrl,
   normalizeZipPath,
   putBlobFileInPackageCache,
   putTextFileInPackageCache,
-  QTI_PKG_URL_PREFIX
+  QTI_PKG_URL_PREFIX,
+  releasePackageCache,
+  retainPackageCache
 } from './qti-package-cache';
 
 export interface ImportedItemInfo {
@@ -276,7 +279,8 @@ export const __test__ = {
   repairBareAttributesInXml,
   isQti3Xml,
   resolveRuntimeAssetUrl,
-  resetRuntimeAssetUrlCache
+  resetRuntimeAssetUrlCache,
+  mapWithConcurrency
 };
 
 function getIdentifierFromItem(xml: string, fallback: string): string {
@@ -357,11 +361,48 @@ function getItemStemDirPath(filePath: string): string | null {
   return `${baseDir}/${withoutExt}`;
 }
 
-const runtimeAssetUrlCache = new Map<string, string>();
+// Holds the lookup itself, so items prepared at the same time that share an asset (a package-wide
+// stylesheet) wait for one fetch instead of each probing it.
+const runtimeAssetUrlCache = new Map<string, Promise<string>>();
 
 function resetRuntimeAssetUrlCache(): void {
   runtimeAssetUrlCache.clear();
 }
+
+/**
+ * Runs `fn` over `items` with at most `limit` running at once and returns the results in input
+ * order. After the first failure no new work starts, and the returned promise rejects with it.
+ */
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  let failed = false;
+
+  const worker = async (): Promise<void> => {
+    while (!failed && next < items.length) {
+      const index = next++;
+      try {
+        results[index] = await fn(items[index], index);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return results;
+}
+
+/**
+ * Items prepared at once. Each one waits mostly on Service Worker round trips, so a few in flight
+ * hide that latency; more only adds main-thread parsing contention.
+ */
+const PREPARE_ITEM_CONCURRENCY = 8;
 
 /**
  * Resolves a package-relative runtime reference (a PCI module, a stylesheet) to the package URL the
@@ -379,6 +420,20 @@ async function resolveRuntimeAssetUrl(url: string): Promise<string> {
   const cached = runtimeAssetUrlCache.get(url);
   if (cached) return cached;
 
+  const lookup = probeRuntimeAssetUrl(url);
+  runtimeAssetUrlCache.set(url, lookup);
+  try {
+    const resolvedUrl = await lookup;
+    runtimeAssetUrlCache.set(resolvedUrl, Promise.resolve(resolvedUrl));
+    return resolvedUrl;
+  } catch (error) {
+    // A miss is not remembered: the asset may be written to the cache later.
+    runtimeAssetUrlCache.delete(url);
+    throw error;
+  }
+}
+
+async function probeRuntimeAssetUrl(url: string): Promise<string> {
   const parsed = new URL(url, window.location.origin);
   const hasFileExtension = /\.(?:js|json|mjs|cjs|css|html)$/i.test(parsed.pathname);
   const candidates = hasFileExtension ? [url] : [url, `${url}.js`, `${url}.json`];
@@ -399,8 +454,6 @@ async function resolveRuntimeAssetUrl(url: string): Promise<string> {
     throw new Error(`Runtime asset missing for ${url} (${lastStatus ?? 'network error'})`);
   }
 
-  runtimeAssetUrlCache.set(url, resolvedUrl);
-  runtimeAssetUrlCache.set(resolvedUrl, resolvedUrl);
   return resolvedUrl;
 }
 
@@ -549,15 +602,27 @@ export async function prepareQtiPackage(
   await ensurePackageServiceWorkerReady();
 
   const imported = await importQtiPackage(file, options);
+  try {
+    return await prepareImportedPackage(imported, options);
+  } catch (error) {
+    // The half-prepared package cannot be played; do not leave it taking up space.
+    await deletePackageCache(imported.packageId).catch(() => false);
+    throw error;
+  }
+}
+
+async function prepareImportedPackage(
+  imported: ImportQtiPackageResult,
+  options: PrepareQtiPackageOptions
+): Promise<PreparedQtiPackage> {
   const assessment = imported.assessments[0];
   if (!assessment) {
     throw new Error('No assessment test could be prepared from the package.');
   }
 
-  const convertedXmlByPath = new Map<string, string>();
-  for (const item of assessment.items) {
+  const preparedItems = await mapWithConcurrency(assessment.items, PREPARE_ITEM_CONCURRENCY, async item => {
     const relativePath = extractPackagePathFromUrl(imported.packageId, item.href);
-    if (!relativePath) continue;
+    if (!relativePath) return null;
 
     const response = await fetch(item.href, { cache: 'no-store' });
     if (!response.ok) {
@@ -569,8 +634,14 @@ export async function prepareQtiPackage(
       componentsCdnUrl: options.componentsCdnUrl,
       componentsCssUrl: options.componentsCssUrl
     });
-    convertedXmlByPath.set(relativePath, patched);
     await putTextFileInPackageCache(imported.packageId, relativePath, patched, 'application/xml');
+    return { relativePath, patched };
+  });
+
+  // Filled in item order, as the sequential loop did.
+  const convertedXmlByPath = new Map<string, string>();
+  for (const prepared of preparedItems) {
+    if (prepared) convertedXmlByPath.set(prepared.relativePath, prepared.patched);
   }
 
   const testRelativePath = assessment.assessmentHref;
@@ -651,25 +722,38 @@ export async function importQtiPackage(
     }
   }
 
-  try {
-    const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith('qti-pkg-')).map(k => caches.delete(k)));
-  } catch {
-    if (options.previousPackageId) {
-      try {
-        await deletePackageCache(options.previousPackageId);
-      } catch {
-        // ignore
-      }
-    }
-  }
-
   const packageId =
     options.packageId ||
     (typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? crypto.randomUUID()
       : `pkg-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 
+  // Retain the new package before writing its cache, then clear out the packages no page uses.
+  // Only unused ones: package caches are shared by every tab, and deleting all of them broke an
+  // import or a test still running in another tab ("Runtime asset missing ... (404)").
+  await retainPackageCache(packageId);
+  if (options.previousPackageId && options.previousPackageId !== packageId) {
+    releasePackageCache(options.previousPackageId);
+  }
+  try {
+    await deleteUnusedPackageCaches([packageId]);
+  } catch {
+    // best effort: a leftover cache is only wasted space
+  }
+
+  try {
+    return await importIntoPackageCache(file, packageId, options);
+  } catch (error) {
+    await deletePackageCache(packageId).catch(() => false);
+    throw error;
+  }
+}
+
+async function importIntoPackageCache(
+  file: File,
+  packageId: string,
+  options: ImportQtiPackageOptions
+): Promise<ImportQtiPackageResult> {
   const skipValidation = options.skipValidation === false ? false : true;
   const removeStylesheets = options.removeStylesheets || false;
 

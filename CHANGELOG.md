@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- **`retainPackageCache`, `releasePackageCache` and `deleteUnusedPackageCaches`** (`@citolab/qti-browser-import`). A page marks the packages it uses with a shared Web Lock; cleanup deletes only the package caches no open page holds. `importQtiPackage` retains the package it creates. A page that keeps playing a saved package after a reload calls `retainPackageCache` for it.
+
 ### Fixed
+
+- **An import no longer deletes packages other tabs are using** (`@citolab/qti-browser-import`). Every import deleted all `qti-pkg-*` caches, which are shared by every tab of the site. An import or test still running in another tab then failed with "Runtime asset missing … (404)". An import now deletes only unused packages, and removes its own cache when it fails.
+- **Large packages prepare faster** (`@citolab/qti-browser-import`). `prepareQtiPackage` prepared items one at a time, each waiting on several Service Worker round trips; it now prepares 8 at once, and items share one lookup per stylesheet or module. Results and the order of item refs stay the same.
 
 - **`wrapStimulusInSection` groups a test that is one flat section.** A test part with a single section was always left alone, also when that section held the item-refs directly: the shape most authoring tools export ("Section 1" with every item). Items sharing a stimulus then never became one section. Now only a section that holds the structure is left alone: nested sections, or `qti-selection` / `qti-ordering` rules, which the rewrite would drop.
 
